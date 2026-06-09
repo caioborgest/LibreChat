@@ -9,6 +9,7 @@ const {
   normalizeJsonSchema,
   GenerationJobManager,
   resolveJsonSchemaRefs,
+  flattenJsonSchemaUnions,
   buildMCPAuthStepId,
   buildMCPAuthToolCall,
   buildMCPAuthRunStepEvent,
@@ -648,6 +649,12 @@ function createToolInstance({
 
   let schema = parameters ? normalizeJsonSchema(resolveJsonSchemaRefs(parameters)) : null;
 
+  if (schema && isGoogle) {
+    // Gemini/Vertex AI reject union schemas; collapse them so MCP tools that ship
+    // unions don't crash the Google endpoint (they work as-is on OpenAI/Claude).
+    schema = flattenJsonSchemaUnions(schema);
+  }
+
   if (!schema || (isGoogle && isEmptyObjectSchema(schema))) {
     schema = {
       type: 'object',
@@ -779,7 +786,9 @@ function createToolInstance({
   });
   toolInstance.mcp = true;
   toolInstance.mcpRawServerName = serverName;
-  toolInstance.mcpJsonSchema = parameters;
+  // On Google/Vertex, propagate the union-flattened schema so definitions extracted
+  // from this instance don't reach the Gemini converter with unsupported unions.
+  toolInstance.mcpJsonSchema = isGoogle ? schema : parameters;
   return toolInstance;
 }
 
